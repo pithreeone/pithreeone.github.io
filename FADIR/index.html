@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FADIR</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="FADIR: Fidelity-Aware Diffusion for All-in-One Image Restoration (AAAI 2027).">
+<meta property="og:type" content="website">
+<meta property="og:title" content="FADIR: Fidelity-Aware Diffusion for All-in-One Image Restoration">
+<meta property="og:description" content="AAAI 2027. One model, one knob: slide γ between high-fidelity and high-perception restoration for haze, rain, noise, blur and low light.">
+<meta property="og:url" content="https://pithreeone.github.io/FADIR/">
+<meta property="og:image" content="https://pithreeone.github.io/FADIR/assets/fig_compare.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; the hero is the live γ demo, papers sections follow beneath it. */
+:root {
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --ink: #15191e;
+  --muted: #5b6470;
+  --line: #dde1e6;
+  --fid: #1f5fbf;      /* γ = 0, deterministic, fidelity */
+  --per: #c4561a;      /* γ = 1, stochastic, perception */
+  --stage: #0e1114;
+  --f-display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --w: 1040px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101317; --surface: #171b20; --ink: #e8ebef; --muted: #98a2ae; --line: #2a3038;
+    --fid: #6fa3f0; --per: #f0925a; --stage: #07090b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101317; --surface: #171b20; --ink: #e8ebef; --muted: #98a2ae; --line: #2a3038;
+  --fid: #6fa3f0; --per: #f0925a; --stage: #07090b; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 16px/1.6 var(--f-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+.wrap { max-width: var(--w); margin: 0 auto; }
+a { color: var(--fid); }
+:focus-visible { outline: 2px solid var(--fid); outline-offset: 2px; }
+
+/* Header */
+header { padding-block: 56px 28px; display: grid; gap: 14px; }
+.venue { font: 500 13px/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { margin: 0; font: 700 clamp(44px, 9vw, 88px)/0.95 var(--f-display); letter-spacing: -0.02em; }
+h1 .gamma { background: linear-gradient(90deg, var(--fid), var(--per)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.subtitle { margin: 0; font: 500 clamp(19px, 2.6vw, 26px)/1.3 var(--f-display); text-wrap: balance; max-width: 30ch; }
+.authors { display: grid; gap: 4px; }
+.authors p { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 18px; }
+.authors .names { font: 500 17px/1.5 var(--f-body); }
+.authors .affil { font-size: 14px; color: var(--muted); }
+.authors sup { font: 500 11px/0 var(--f-mono); margin-left: 1px; color: var(--muted); }
+.links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.links a, .links span {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px;
+  font: 500 14px/1 var(--f-body); text-decoration: none; border: 1px solid var(--line);
+  color: var(--ink); background: var(--surface);
+}
+.links a:hover { border-color: var(--ink); }
+.links span { color: var(--muted); }
+.links small { font: 400 12px/1 var(--f-mono); }
+
+/* Demo */
+.demo { display: grid; gap: 14px; }
+.pickrow { display: flex; gap: 12px; align-items: flex-start; }
+.picker { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+.stepper { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/1 var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stepper .gbtn { font-size: 16px; padding: 5px 11px; }
+@media (max-width: 560px) { .pickrow { flex-direction: column; } }
+.picker button {
+  font: 500 13px/1 var(--f-body); padding: 8px 12px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+}
+.picker button small { font: 400 11px/1 var(--f-mono); color: var(--muted); margin-left: 6px; }
+.picker button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.picker button[aria-pressed="true"] small { color: inherit; opacity: .7; }
+
+.stage { position: relative; background: var(--stage); border-radius: 10px; overflow: hidden; touch-action: none; max-width: 100%; width: fit-content; margin: 0 auto; }
+.stage canvas { display: block; max-width: 100%; cursor: ew-resize; }
+.stage.zoomed canvas { cursor: grab; }
+.stage .tag {
+  position: absolute; top: 12px; padding: 5px 9px; border-radius: 4px; pointer-events: none;
+  font: 500 12px/1.35 var(--f-mono); color: #fff; background: rgba(0,0,0,.55);
+  max-width: calc(50% - 18px);
+}
+.stage .tag.r { text-align: right; }
+.stage .tag.l { left: 12px; }
+.stage .tag.r { right: 12px; }
+.stage .loading {
+  position: absolute; inset: 0; display: grid; place-items: center; color: #fff;
+  font: 500 13px/1 var(--f-mono); background: rgba(0,0,0,.35);
+}
+
+.controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px 28px; align-items: start; }
+@media (max-width: 720px) { .controls { grid-template-columns: minmax(0, 1fr); } }
+.gbox { display: grid; gap: 8px; min-width: 0; }
+.gtop { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.gval { font: 500 28px/1 var(--f-mono); font-variant-numeric: tabular-nums; }
+.gval i { font-style: normal; color: var(--muted); font-size: 18px; }
+.gbtn {
+  font: 500 13px/1 var(--f-body); padding: 7px 12px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+}
+.gtop .spacer { flex: 1; }
+input[type=range] { width: 100%; margin: 0; accent-color: var(--ink); }
+#gamma { -webkit-appearance: none; appearance: none; height: 28px; background: transparent; }
+#gamma::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--fid), var(--per)); }
+#gamma::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--fid), var(--per)); }
+#gamma::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: var(--surface); border: 2px solid var(--ink); }
+#gamma::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--surface); border: 2px solid var(--ink); }
+.ends { display: flex; justify-content: space-between; gap: 12px; font: 400 12px/1.3 var(--f-mono); color: var(--muted); }
+.ends b { font-weight: 500; }
+.ends .a b { color: var(--fid); }
+.ends .b { text-align: right; }
+.ends .b b { color: var(--per); }
+.opts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 20px; align-items: center; font-size: 13px; color: var(--muted); }
+.opts .grp { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { font: 500 12px/1 var(--f-body); padding: 7px 10px; border: 0; background: var(--surface); color: var(--ink); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+
+.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 150px)); gap: 10px; }
+@media (max-width: 720px) { .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.metric { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.metric .k { font: 500 11px/1 var(--f-mono); letter-spacing: .06em; color: var(--muted); }
+.metric .k em { font-style: normal; opacity: .8; }
+.metric .v { font: 500 20px/1 var(--f-mono); font-variant-numeric: tabular-nums; }
+.metric svg { width: 100%; height: 36px; display: block; overflow: visible; }
+.metric .spark { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.metric .dot { fill: var(--ink); }
+.metric .cur { stroke: var(--line); stroke-width: 1; }
+.hint { font-size: 13px; color: var(--muted); margin: 0; }
+
+/* Sections */
+section.prose { padding-top: 56px; display: grid; gap: 14px; }
+h2 { margin: 0; font: 700 28px/1.2 var(--f-display); letter-spacing: -0.01em; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+section.prose > p:not(.hint), .stages p { max-width: none; text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
+.narrow { max-width: 760px; }
+section.prose > p.narrow { max-width: 760px; }
+.stages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 720px) { .stages { grid-template-columns: minmax(0, 1fr); } }
+.stages article { border-top: 2px solid var(--ink); padding-top: 12px; display: grid; gap: 6px; min-width: 0; }
+.stages h3 { margin: 0; font: 600 16px/1.3 var(--f-body); }
+.stages .n { font: 500 12px/1 var(--f-mono); color: var(--muted); letter-spacing: .06em; }
+.stages p { font-size: 15px; }
+figure { margin: 0; display: grid; gap: 8px; }
+figure img { width: 100%; border-radius: 8px; background: #fff; }
+figcaption { font-size: 13px; color: var(--muted); }
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { padding: 9px 12px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+thead th { font: 500 12px/1.3 var(--f-mono); color: var(--muted); }
+thead th small { display: block; font-size: 11px; opacity: .8; }
+tbody tr:last-child td { border-bottom: 0; }
+td.ds { color: var(--fid); font-weight: 600; }
+td.ss { color: var(--per); font-weight: 600; }
+.bib { position: relative; }
+.bib pre { margin: 0; padding: 16px; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; font: 13px/1.55 var(--f-mono); }
+.bib button { position: absolute; top: 10px; right: 10px; }
+footer { padding-top: 56px; font-size: 13px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+
+</head>
+<body>
+<div class="wrap" lang="en">
+  <header>
+    <div class="venue">AAAI 2027</div>
+    <h1>FADIR</h1>
+    <p class="subtitle">Fidelity-Aware Diffusion for All-in-One Image Restoration</p>
+    <div class="authors">
+      <p class="names">
+        <span>Yan-Ting Chen<sup>1</sup></span>
+        <span>Yu-Syuan Xu<sup>1,2</sup></span>
+        <span>Hao-Wei Chen<sup>1</sup></span>
+        <span>Hsien-Kai Kuo<sup>2</sup></span>
+        <span>Chun-Yi Lee<sup>1</sup></span>
+      </p>
+      <p class="affil">
+        <span><sup>1</sup>Elsa Lab, National Taiwan University</span>
+        <span><sup>2</sup>MediaTek Inc.</span>
+      </p>
+    </div>
+    <div class="links">
+      <span>Paper <small>arXiv soon</small></span>
+      <a href="https://github.com/pithreeone/FADIR">Code</a>
+      <span>Models <small>soon</small></span>
+    </div>
+  </header>
+
+  <section class="demo" aria-label="Interactive comparison">
+    <div class="pickrow">
+      <div class="picker" id="picker" role="group" aria-label="Example image"></div>
+      <div class="stepper">
+        <button class="gbtn" id="prev" type="button" aria-label="Previous example">‹</button>
+        <span id="count">– / –</span>
+        <button class="gbtn" id="next" type="button" aria-label="Next example">›</button>
+      </div>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="cv" tabindex="0" aria-label="Before and after comparison. Drag to move the divider; arrow keys also move it."></canvas>
+      <div class="tag l" id="tagL">Input</div>
+      <div class="tag r" id="tagR">FADIR</div>
+      <div class="loading" id="loading">Loading…</div>
+    </div>
+    <div class="opts">
+      <span class="grp"><span>Left side</span>
+        <span class="seg" id="leftSeg">
+          <button type="button" data-v="lq" aria-pressed="true">Input</button>
+          <button type="button" data-v="dfpir" aria-pressed="false">DFPIR</button>
+          <button type="button" data-v="darcot" aria-pressed="false">DA-RCOT</button>
+          <button type="button" data-v="diffuir" aria-pressed="false">DiffUIR</button>
+          <button type="button" data-v="foundir" aria-pressed="false">FoundIR</button>
+          <button type="button" data-v="reg" aria-pressed="false">Stage 1</button>
+          <button type="button" data-v="gt" aria-pressed="false">Ground truth</button>
+        </span>
+      </span>
+      <span class="grp"><span>Zoom</span>
+        <span class="seg" id="zoomSeg">
+          <button type="button" data-v="1" aria-pressed="true">1×</button>
+          <button type="button" data-v="2" aria-pressed="false">2×</button>
+          <button type="button" data-v="4" aria-pressed="false">4×</button>
+        </span>
+      </span>
+    </div>
+    <div class="controls">
+      <div class="gbox">
+        <div class="gtop">
+          <label for="gamma" class="gval"><i>γ =</i> <span id="gv">0.00</span></label>
+          <span class="spacer"></span>
+          <button class="gbtn" id="play" type="button">Play sweep</button>
+        </div>
+        <input type="range" id="gamma" min="0" max="50" step="1" value="0" aria-label="Sampling noise scale gamma">
+        <div class="ends">
+          <span class="a"><b>γ = 0 · D.S.</b><br>deterministic, fidelity</span>
+          <span class="b"><b>γ = 1 · S.S.</b><br>stochastic, perception</span>
+        </div>
+      </div>
+      <div class="metrics" id="metrics"></div>
+    </div>
+    <p class="hint">One trained model, one image, the same noise seed: only the sampling noise scale γ changes. The trajectory-anchoring strength ρ moves with it from 0.2 to 0.05. Metrics are against the ground truth for this image.</p>
+  </section>
+
+  <section class="prose">
+    <h2>Overview</h2>
+    <p class="narrow">FADIR is a two-stage all-in-one restoration framework that combines regression-based fidelity with generative diffusion. A lightweight regressor gives a high-fidelity estimate. A diffusion model then refines it, conditioned on scene-level and spatial context, with each step's clean estimate anchored toward the regression prediction. At inference, a single parameter γ moves the sampler between a deterministic, high-fidelity trajectory and a stochastic, high-perception one, without retraining.</p>
+    <figure>
+      <img src="assets/architecture.png" alt="FADIR architecture: (a) overall framework, (b) regression restorer, (c) diffusion network, (d) DA-FiLM, (e) CA-TB." loading="lazy">
+      <figcaption>(a) The regression restorer gives a high-fidelity prediction; an embedder turns it into a global context c<sub>g</sub> and a local context c<sub>l</sub> that condition the diffusion model. (b) Regression restorer with DA-FiLM (d). (c) Diffusion network with CA-TB (e).</figcaption>
+    </figure>
+    <div class="stages narrow">
+      <article>
+        <span class="n">STAGE 1</span>
+        <h3>Lightweight regression restorer</h3>
+        <p>A compact U-Net with degradation-aware feature-wise linear modulation (DA-FiLM) maps the degraded input to a high-fidelity prediction. It is a standalone output and the fidelity reference for stage 2.</p>
+      </article>
+      <article>
+        <span class="n">STAGE 2</span>
+        <h3>Fidelity-aware diffusion</h3>
+        <p>An image-space IR-SDE model refines the result. A context-aware transformer block (CA-TB) injects a global embedding and a local map, and trajectory anchoring pulls each clean estimate toward the stage-1 prediction.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="prose">
+    <h2>Results on the five-task benchmark</h2>
+    <div class="tbl">
+      <table>
+        <thead>
+          <tr><th>Sampling</th><th>SOTS<small>dehazing</small></th><th>Rain100L<small>deraining</small></th><th>CBSD68 σ=25<small>denoising</small></th><th>GoPro<small>deblurring</small></th><th>LOL-v1<small>low-light</small></th><th>Average</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>D.S. (γ = 0)</td><td>32.35 / 0.981 / 0.011</td><td>37.44 / 0.980 / 0.014</td><td>31.44 / 0.884 / 0.133</td><td>30.82 / 0.911 / 0.131</td><td>23.54 / 0.866 / 0.113</td><td class="ds">31.12 / 0.924 / 0.080</td></tr>
+          <tr><td>S.S. (γ = 1)</td><td>32.09 / 0.978 / 0.011</td><td>36.74 / 0.976 / 0.015</td><td>29.85 / 0.852 / 0.084</td><td>29.85 / 0.891 / 0.095</td><td>23.59 / 0.855 / 0.091</td><td class="ss">30.42 / 0.910 / 0.059</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">PSNR (dB) / SSIM / LPIPS. Both rows come from the same trained model.</p>
+    <figure>
+      <img src="assets/fig_compare.png" alt="Crops from the five test sets: input, DFPIR, DA-RCOT, FADIR deterministic, FADIR stochastic, and ground truth." loading="lazy">
+      <figcaption>Comparison with DFPIR and DA-RCOT. D.S. and S.S. are the same model sampled with γ = 0 and γ = 1.</figcaption>
+    </figure>
+  </section>
+
+  <section class="prose">
+    <h2>Citation</h2>
+    <div class="bib">
+      <pre id="bibtex">@inproceedings{fadir,
+  title     = {Fidelity-Aware Diffusion for All-in-One Image Restoration},
+  author    = {Chen, Yan-Ting and Xu, Yu-Syuan and Chen, Hao-Wei and Kuo, Hsien-Kai and Lee, Chun-Yi},
+  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
+  year      = {2027}
+}</pre>
+      <button class="gbtn" id="copy" type="button">Copy</button>
+    </div>
+  </section>
+
+  <section class="prose">
+    <h2>Contact</h2>
+    <p>For questions about the paper or code, contact Yan-Ting Chen at <a href="mailto:r13922027@g.ntu.edu.tw">r13922027@g.ntu.edu.tw</a>.</p>
+  </section>
+
+  <footer>This work was conducted as part of a research collaboration with MediaTek Inc. Built on <a href="https://github.com/Algolzw/image-restoration-sde">IR-SDE</a> and <a href="https://github.com/Algolzw/daclip-uir">DA-CLIP</a>.</footer>
+</div>
+
+<script>
+(() => {
+  const BASE = "assets/sweep/";
+  const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+  const stage = document.getElementById("stage"), loading = document.getElementById("loading");
+  const demo = document.querySelector(".demo");
+  const slider = document.getElementById("gamma"), gv = document.getElementById("gv");
+  const tagL = document.getElementById("tagL"), tagR = document.getElementById("tagR");
+  const playBtn = document.getElementById("play");
+  const LEFT_NAMES = { lq: "Input", dfpir: "DFPIR", darcot: "DA-RCOT", diffuir: "DiffUIR", foundir: "FoundIR", reg: "Stage 1 (regression)", gt: "Ground truth" };
+  const PARTS = ["sweep", "lq", "dfpir", "darcot", "diffuir", "foundir", "reg", "gt"];
+  const st = { ex: null, imgs: null, k: 0, split: 0.5, left: "lq", zoom: 1, cx: 0, cy: 0, token: 0 };
+  const cache = new Map();
+  let examples = [];
+
+  const loadImg = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+  function assets(ex) {
+    if (!cache.has(ex.id)) {
+      cache.set(ex.id, Promise.all(PARTS.map(p => loadImg(`${BASE}${ex.id}_${p}.webp`)))
+        .then(ims => Object.fromEntries(PARTS.map((p, i) => [p, ims[i]]))));
+    }
+    return cache.get(ex.id);
+  }
+
+  // Fit the image inside the column and at most min(70% of the viewport, 640px) tall,
+  // never upscaled past 2× so small test images stay sharp.
+  function resize() {
+    if (!st.ex) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const maxW = demo.clientWidth, maxH = Math.min(window.innerHeight * 0.7, 640);
+    const s = Math.min(maxW / st.ex.w, maxH / st.ex.h, 2);
+    const w = Math.round(st.ex.w * s), h = Math.round(st.ex.h * s);
+    cv.style.width = w + "px"; cv.style.height = h + "px";
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    draw();
+  }
+
+  function view() {
+    const { w, h } = st.ex, z = st.zoom;
+    const vw = w / z, vh = h / z;
+    st.cx = Math.min(Math.max(st.cx, vw / 2), w - vw / 2);
+    st.cy = Math.min(Math.max(st.cy, vh / 2), h - vh / 2);
+    return { x: st.cx - vw / 2, y: st.cy - vh / 2, vw, vh };
+  }
+
+  function draw() {
+    if (!st.imgs) return;
+    const { x, y, vw, vh } = view();
+    const W = cv.width, H = cv.height, sx = Math.round(st.split * W);
+    const ex = st.ex, k = st.k, col = k % ex.cols, row = Math.floor(k / ex.cols);
+    ctx.imageSmoothingEnabled = st.zoom < 4;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, sx, H); ctx.clip();
+    ctx.drawImage(st.imgs[st.left], x, y, vw, vh, 0, 0, W, H);
+    ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.rect(sx, 0, W - sx, H); ctx.clip();
+    ctx.drawImage(st.imgs.sweep, col * ex.w + x, row * ex.h + y, vw, vh, 0, 0, W, H);
+    ctx.restore();
+    const dpr = W / cv.clientWidth;
+    ctx.fillStyle = "#fff"; ctx.fillRect(sx - dpr, 0, 2 * dpr, H);
+    ctx.beginPath(); ctx.arc(sx, H / 2, 15 * dpr, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,.95)"; ctx.fill();
+    ctx.fillStyle = "#15191e"; ctx.beginPath();
+    const a = 5 * dpr, b = 4 * dpr;
+    ctx.moveTo(sx - b, H / 2 - a); ctx.lineTo(sx - b - a, H / 2); ctx.lineTo(sx - b, H / 2 + a);
+    ctx.moveTo(sx + b, H / 2 - a); ctx.lineTo(sx + b + a, H / 2); ctx.lineTo(sx + b, H / 2 + a); ctx.fill();
+  }
+
+  // Metric tiles with a sparkline of the metric over γ.
+  const METRICS = [["psnr", "PSNR", "dB ↑", 2], ["ssim", "SSIM", "↑", 4], ["lpips", "LPIPS", "↓", 4]];
+  const mBox = document.getElementById("metrics");
+  mBox.innerHTML = METRICS.map(([k, n, u]) =>
+    `<div class="metric"><span class="k">${n} <em>${u}</em></span><span class="v" id="m-${k}">–</span>` +
+    `<svg viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><line class="cur" id="c-${k}" y1="0" y2="36"/>` +
+    `<polyline class="spark" id="s-${k}" vector-effect="non-scaling-stroke"/><circle class="dot" id="d-${k}" r="2.5"/></svg></div>`).join("");
+  function sparkY(vals, v) {
+    const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
+    return 32 - 28 * (v - lo) / span;
+  }
+  function drawSparks() {
+    const ex = st.ex, n = ex.frames - 1;
+    for (const [k] of METRICS) {
+      const vals = ex[k];
+      document.getElementById(`s-${k}`).setAttribute("points", vals.map((v, i) => `${(100 * i / n).toFixed(2)},${sparkY(vals, v).toFixed(2)}`).join(" "));
+    }
+  }
+  function leftTag() {
+    const m = st.ex && st.ex.left && st.ex.left[st.left];
+    tagL.textContent = LEFT_NAMES[st.left] + (m ? ` · ${m.psnr.toFixed(2)} dB · LPIPS ${m.lpips.toFixed(3)}` : "");
+  }
+  function update() {
+    const ex = st.ex, k = st.k, n = ex.frames - 1, x = 100 * k / n;
+    gv.textContent = ex.gamma[k].toFixed(2);
+    tagR.textContent = `FADIR · γ = ${ex.gamma[k].toFixed(2)} · ${ex.psnr[k].toFixed(2)} dB · LPIPS ${ex.lpips[k].toFixed(3)}`;
+    leftTag();
+    for (const [m, , , dp] of METRICS) {
+      document.getElementById(`m-${m}`).textContent = ex[m][k].toFixed(dp);
+      const d = document.getElementById(`d-${m}`);
+      d.setAttribute("cx", x); d.setAttribute("cy", sparkY(ex[m], ex[m][k]));
+      const c = document.getElementById(`c-${m}`); c.setAttribute("x1", x); c.setAttribute("x2", x);
+    }
+    draw();
+  }
+
+  async function select(ex) {
+    const token = ++st.token;
+    for (const b of document.querySelectorAll("#picker button")) b.setAttribute("aria-pressed", b.dataset.id === ex.id);
+    document.getElementById("count").textContent = `${examples.indexOf(ex) + 1} / ${examples.length}`;
+    loading.hidden = false;
+    const imgs = await assets(ex);
+    if (token !== st.token) return;
+    ex.frames = Math.min(ex.frames, ex.gamma.length);
+    st.ex = ex; st.imgs = imgs; st.cx = ex.w / 2; st.cy = ex.h / 2;
+    slider.max = ex.frames - 1; st.k = Math.min(st.k, ex.frames - 1);
+    loading.hidden = true;
+    resize(); drawSparks(); update();
+  }
+
+  // Divider drag; pan when zoomed and the pointer starts away from the divider.
+  let drag = null;
+  cv.addEventListener("pointerdown", e => {
+    if (!st.ex) return;
+    const r = cv.getBoundingClientRect(), px = e.clientX - r.left;
+    const nearDivider = Math.abs(px - st.split * r.width) < 28;
+    drag = (st.zoom === 1 || nearDivider) ? { mode: "split" } : { mode: "pan", x: e.clientX, y: e.clientY, cx: st.cx, cy: st.cy };
+    cv.setPointerCapture(e.pointerId);
+    if (drag.mode === "split") { st.split = Math.min(Math.max(px / r.width, 0), 1); draw(); }
+    else stage.style.cursor = "grabbing";
+  });
+  cv.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const r = cv.getBoundingClientRect();
+    if (drag.mode === "split") st.split = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1);
+    else {
+      const s = st.ex.w / st.zoom / r.width;
+      st.cx = drag.cx - (e.clientX - drag.x) * s; st.cy = drag.cy - (e.clientY - drag.y) * s;
+    }
+    draw();
+  });
+  const end = () => { drag = null; stage.style.cursor = ""; };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+  cv.addEventListener("keydown", e => {
+    const d = { ArrowLeft: -0.05, ArrowRight: 0.05 }[e.key];
+    if (d === undefined) return;
+    e.preventDefault(); st.split = Math.min(Math.max(st.split + d, 0), 1); draw();
+  });
+
+  slider.addEventListener("input", () => { st.k = +slider.value; stopPlay(); update(); });
+
+  // Play: sweep γ up and down once.
+  let raf = 0;
+  function stopPlay() { if (raf) { cancelAnimationFrame(raf); raf = 0; playBtn.textContent = "Play sweep"; } }
+  playBtn.addEventListener("click", () => {
+    if (raf) return stopPlay();
+    if (!st.ex) return;
+    const n = st.ex.frames - 1, dur = 4000, t0 = performance.now();
+    playBtn.textContent = "Stop";
+    const tick = t => {
+      const p = Math.min((t - t0) / dur, 1), tri = p < 0.5 ? p * 2 : 2 - p * 2;
+      st.k = Math.round(tri * n); slider.value = st.k; update();
+      if (p < 1) raf = requestAnimationFrame(tick); else { raf = 0; playBtn.textContent = "Play sweep"; }
+    };
+    raf = requestAnimationFrame(tick);
+  });
+
+  function seg(id, fn) {
+    const el = document.getElementById(id);
+    el.addEventListener("click", e => {
+      const b = e.target.closest("button"); if (!b) return;
+      for (const x of el.querySelectorAll("button")) x.setAttribute("aria-pressed", x === b);
+      fn(b.dataset.v);
+    });
+  }
+  seg("leftSeg", v => { st.left = v; leftTag(); draw(); });
+  seg("zoomSeg", v => { st.zoom = +v; stage.classList.toggle("zoomed", st.zoom > 1); draw(); });
+
+  document.getElementById("copy").addEventListener("click", async e => {
+    const btn = e.currentTarget, txt = document.getElementById("bibtex").textContent;
+    try { await navigator.clipboard.writeText(txt); btn.textContent = "Copied"; }
+    catch { const s = getSelection(), r = document.createRange(); r.selectNodeContents(document.getElementById("bibtex")); s.removeAllRanges(); s.addRange(r); btn.textContent = "Selected"; }
+    setTimeout(() => (btn.textContent = "Copy"), 1500);
+  });
+
+  new ResizeObserver(resize).observe(demo);
+  window.addEventListener("resize", resize);
+
+  fetch(BASE + "manifest.json").then(r => r.json()).then(list => {
+    examples = list;
+    const picker = document.getElementById("picker");
+    picker.innerHTML = list.map(ex => `<button type="button" data-id="${ex.id}" aria-pressed="false" title="${ex.dataset}, image ${ex.image}">${ex.label}<small>${ex.dataset.split(" ")[0]} ${ex.image.length > 8 ? ex.image.slice(-6) : ex.image}</small></button>`).join("");
+    picker.addEventListener("click", e => { const b = e.target.closest("button"); if (b) select(examples.find(x => x.id === b.dataset.id)); });
+    const start = list.find(x => x.id === "noisy_25_196073") || list[0];
+    select(start);
+    // Previous / next example: buttons, and ← → anywhere except where arrows already do something.
+    const step = d => {
+      const cur = examples.findIndex(x => x.id === (pending || st.ex).id);
+      pending = examples[(cur + d + examples.length) % examples.length];
+      select(pending);
+    };
+    let pending = start;
+    document.getElementById("prev").addEventListener("click", () => step(-1));
+    document.getElementById("next").addEventListener("click", () => step(1));
+    document.addEventListener("keydown", e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.target.closest("input, textarea, select, canvas")) return;
+      if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
+    });
+    picker.addEventListener("click", e => { const b = e.target.closest("button"); if (b) pending = examples.find(x => x.id === b.dataset.id); });
+  }).catch(() => { loading.textContent = "Could not load the examples."; });
+})();
+</script>
+</body>
+</html>

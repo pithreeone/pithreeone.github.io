@@ -116,6 +116,8 @@ h1 .gamma { background: linear-gradient(90deg, var(--fid), var(--per)); -webkit-
   border: 1px solid var(--line); background: var(--surface); color: var(--ink);
 }
 .gtop .spacer { flex: 1; }
+.gtop .note { font: 400 12px/1 var(--f-mono); color: var(--muted); }
+#gamma:disabled, .gbtn:disabled { opacity: .45; cursor: progress; }
 input[type=range] { width: 100%; margin: 0; accent-color: var(--ink); }
 #gamma { -webkit-appearance: none; appearance: none; height: 28px; background: transparent; }
 #gamma::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--fid), var(--per)); }
@@ -244,6 +246,7 @@ footer { padding-top: 56px; font-size: 13px; color: var(--muted); }
       <div class="gbox">
         <div class="gtop">
           <label for="gamma" class="gval"><i>γ =</i> <span id="gv">0.00</span></label>
+          <span class="note" id="sweepNote" hidden>Loading γ sweep…</span>
           <span class="spacer"></span>
           <button class="gbtn" id="play" type="button">Play sweep</button>
         </div>
@@ -328,21 +331,21 @@ footer { padding-top: 56px; font-size: 13px; color: var(--muted); }
   const demo = document.querySelector(".demo");
   const slider = document.getElementById("gamma"), gv = document.getElementById("gv");
   const tagL = document.getElementById("tagL"), tagR = document.getElementById("tagR");
-  const playBtn = document.getElementById("play");
+  const playBtn = document.getElementById("play"), sweepNote = document.getElementById("sweepNote");
   const LEFT_NAMES = { lq: "Input", dfpir: "DFPIR", darcot: "DA-RCOT", diffuir: "DiffUIR", foundir: "FoundIR", reg: "Stage 1 (regression)", gt: "Ground truth" };
-  const PARTS = ["sweep", "lq", "dfpir", "darcot", "diffuir", "foundir", "reg", "gt"];
+  // st.imgs holds the images of the shown example that have arrived so far. The γ sweep
+  // sprite is the big one: until it lands, the right side shows γ = 0 (g0) and the slider waits.
   const st = { ex: null, imgs: null, k: 0, split: 0.5, left: "lq", zoom: 1, cx: 0, cy: 0, token: 0 };
   const cache = new Map();
   let examples = [];
 
   const loadImg = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
-  function assets(ex) {
-    if (!cache.has(ex.id)) {
-      cache.set(ex.id, Promise.all(PARTS.map(p => loadImg(`${BASE}${ex.id}_${p}.webp`)))
-        .then(ims => Object.fromEntries(PARTS.map((p, i) => [p, ims[i]]))));
-    }
-    return cache.get(ex.id);
+  function img(ex, part) {
+    const key = `${ex.id}_${part}`;
+    if (!cache.has(key)) cache.set(key, loadImg(`${BASE}${key}.webp`));
+    return cache.get(key);
   }
+  const kNow = () => (st.imgs && st.imgs.sweep ? st.k : 0);
 
   // Fit the image inside the column and at most min(70% of the viewport, 640px) tall,
   // never upscaled past 2× so small test images stay sharp.
@@ -369,13 +372,14 @@ footer { padding-top: 56px; font-size: 13px; color: var(--muted); }
     if (!st.imgs) return;
     const { x, y, vw, vh } = view();
     const W = cv.width, H = cv.height, sx = Math.round(st.split * W);
-    const ex = st.ex, k = st.k, col = k % ex.cols, row = Math.floor(k / ex.cols);
+    const ex = st.ex, k = kNow(), col = k % ex.cols, row = Math.floor(k / ex.cols);
     ctx.imageSmoothingEnabled = st.zoom < 4;
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, sx, H); ctx.clip();
-    ctx.drawImage(st.imgs[st.left], x, y, vw, vh, 0, 0, W, H);
+    ctx.drawImage(st.imgs[st.left] || st.imgs.lq, x, y, vw, vh, 0, 0, W, H);
     ctx.restore();
     ctx.save(); ctx.beginPath(); ctx.rect(sx, 0, W - sx, H); ctx.clip();
-    ctx.drawImage(st.imgs.sweep, col * ex.w + x, row * ex.h + y, vw, vh, 0, 0, W, H);
+    if (st.imgs.sweep) ctx.drawImage(st.imgs.sweep, col * ex.w + x, row * ex.h + y, vw, vh, 0, 0, W, H);
+    else ctx.drawImage(st.imgs.g0, x, y, vw, vh, 0, 0, W, H);
     ctx.restore();
     const dpr = W / cv.clientWidth;
     ctx.fillStyle = "#fff"; ctx.fillRect(sx - dpr, 0, 2 * dpr, H);
@@ -406,13 +410,17 @@ footer { padding-top: 56px; font-size: 13px; color: var(--muted); }
     }
   }
   function leftTag() {
+    if (st.imgs && !st.imgs[st.left]) { tagL.textContent = `${LEFT_NAMES[st.left]} · loading…`; return; }
     const m = st.ex && st.ex.left && st.ex.left[st.left];
     tagL.textContent = LEFT_NAMES[st.left] + (m ? ` · ${m.psnr.toFixed(2)} dB · LPIPS ${m.lpips.toFixed(3)}` : "");
   }
   function update() {
-    const ex = st.ex, k = st.k, n = ex.frames - 1, x = 100 * k / n;
+    const ex = st.ex, k = kNow(), n = ex.frames - 1, x = 100 * k / n;
     gv.textContent = ex.gamma[k].toFixed(2);
     tagR.textContent = `FADIR · γ = ${ex.gamma[k].toFixed(2)} · ${ex.psnr[k].toFixed(2)} dB · LPIPS ${ex.lpips[k].toFixed(3)}`;
+    slider.disabled = playBtn.disabled = !st.imgs.sweep;
+    sweepNote.hidden = !!st.imgs.sweep;
+    slider.value = k;
     leftTag();
     for (const [m, , , dp] of METRICS) {
       document.getElementById(`m-${m}`).textContent = ex[m][k].toFixed(dp);
@@ -428,13 +436,27 @@ footer { padding-top: 56px; font-size: 13px; color: var(--muted); }
     for (const b of document.querySelectorAll("#picker button")) b.setAttribute("aria-pressed", b.dataset.id === ex.id);
     document.getElementById("count").textContent = `${examples.indexOf(ex) + 1} / ${examples.length}`;
     loading.hidden = false;
-    const imgs = await assets(ex);
+    const want = st.left;
+    const [lq, g0] = await Promise.all([img(ex, "lq"), img(ex, "g0")]);
     if (token !== st.token) return;
     ex.frames = Math.min(ex.frames, ex.gamma.length);
+    const imgs = { lq, g0 };
     st.ex = ex; st.imgs = imgs; st.cx = ex.w / 2; st.cy = ex.h / 2;
     slider.max = ex.frames - 1; st.k = Math.min(st.k, ex.frames - 1);
     loading.hidden = true;
     resize(); drawSparks(); update();
+    // Then the chosen left image, the sweep sprite, and finally the next example in the background.
+    if (want !== "lq") img(ex, want).then(im => { imgs[want] = im; if (st.imgs === imgs) update(); });
+    imgs.sweep = await img(ex, "sweep");
+    if (st.imgs === imgs) update();
+    const next = examples[(examples.indexOf(ex) + 1) % examples.length];
+    ["lq", "g0", "sweep"].forEach(p => img(next, p));
+  }
+  function setLeft(v) {
+    st.left = v;
+    const imgs = st.imgs;
+    if (imgs && !imgs[v]) img(st.ex, v).then(im => { imgs[v] = im; if (st.imgs === imgs) update(); });
+    leftTag(); draw();
   }
 
   // Divider drag; pan when zoomed and the pointer starts away from the divider.
@@ -492,7 +514,7 @@ footer { padding-top: 56px; font-size: 13px; color: var(--muted); }
       fn(b.dataset.v);
     });
   }
-  seg("leftSeg", v => { st.left = v; leftTag(); draw(); });
+  seg("leftSeg", setLeft);
   seg("zoomSeg", v => { st.zoom = +v; stage.classList.toggle("zoomed", st.zoom > 1); draw(); });
 
   document.getElementById("copy").addEventListener("click", async e => {
